@@ -8,7 +8,7 @@ import pandas as pd
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import MinMaxScaler
-from .utils import OPENAI_MODEL, initialize_openai_client
+from .utils import OPENAI_MODEL, OpenAIError, initialize_openai_client
 
 
 class RecommendationEngine:
@@ -552,7 +552,7 @@ class RecommendationEngine:
                 mood_analysis, all_tracks_df, playlist_size, diversity_factor
             )
         return self.generate_mood_playlist(
-            mood_analysis, all_tracks_df, playlist_size, diversity_factor
+            mood_analysis, all_tracks_df, playlist_size, diversity_factor, use_ai_enhancement=False
         )
 
     def _generate_playlist_with_chatgpt(self,
@@ -571,7 +571,8 @@ class RecommendationEngine:
         filtered_tracks = self._pre_filter_tracks_for_mood(all_tracks_df, audio_preferences, min(50, len(all_tracks_df)))
 
         if filtered_tracks.empty:
-            return self.generate_mood_playlist(mood_analysis, all_tracks_df, playlist_size, diversity_factor)
+            return self.generate_mood_playlist(mood_analysis, all_tracks_df, playlist_size, diversity_factor,
+                                               use_ai_enhancement=False)
 
         try:
             # Prepare song data for ChatGPT analysis
@@ -626,9 +627,10 @@ class RecommendationEngine:
                 )
                 return recommended_playlist
             # Fallback to standard method
-            return self.generate_mood_playlist(mood_analysis, all_tracks_df, playlist_size, diversity_factor)
+            return self.generate_mood_playlist(mood_analysis, all_tracks_df, playlist_size, diversity_factor,
+                                               use_ai_enhancement=False)
 
-        except (KeyError, AttributeError, ValueError) as e:
+        except (KeyError, AttributeError, ValueError, OpenAIError) as e:
             print(f"⚠️ ChatGPT song analysis failed: {e}")
             # Fallback to standard method (disable AI enhancement to prevent recursion)
             return self.generate_mood_playlist(mood_analysis, all_tracks_df, playlist_size, diversity_factor, use_ai_enhancement=False)
@@ -818,7 +820,7 @@ Focus on connecting the technical audio features to the emotional experience.
             explanation = response.choices[0].message.content.strip()
             return explanation
 
-        except (KeyError, AttributeError, ValueError) as e:
+        except (KeyError, AttributeError, ValueError, OpenAIError) as e:
             print(f"⚠️ AI song analysis failed: {e}")
             return self.get_recommendation_explanation(track, mood)
 
@@ -883,6 +885,6 @@ Respond with JSON:
 
             return json.loads(result_text)
 
-        except (KeyError, AttributeError, ValueError, json.JSONDecodeError) as e:
+        except (KeyError, AttributeError, ValueError, json.JSONDecodeError, OpenAIError) as e:
             print(f"⚠️ AI song comparison failed: {e}")
             return {}

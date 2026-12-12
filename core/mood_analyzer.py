@@ -10,7 +10,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from textblob import TextBlob
 
-from .utils import OPENAI_MODEL, initialize_openai_client
+from .utils import OPENAI_MODEL, OpenAIError, initialize_openai_client
 
 # Download required NLTK data
 try:
@@ -345,7 +345,7 @@ class MoodAnalyzer:
                 print(f"Raw response: {result_text}")
                 return self.analyze_mood_fallback(text)
 
-        except (ImportError, AttributeError, KeyError) as e:
+        except (ImportError, AttributeError, KeyError, OpenAIError) as e:
             print(f"⚠️ OpenAI API error: {e}")
             return self.analyze_mood_fallback(text)
 

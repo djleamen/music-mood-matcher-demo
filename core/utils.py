@@ -7,6 +7,8 @@ This module contains shared utilities to avoid code duplication.
 import os
 from dotenv import load_dotenv
 
+__all__ = ['OPENAI_AVAILABLE', 'OPENAI_MODEL', 'OpenAIError', 'initialize_openai_client']
+
 # Load environment variables
 load_dotenv()
 
@@ -16,10 +18,13 @@ OPENAI_MODEL = os.environ.get('OPENAI_MODEL', 'gpt-4o-mini')
 
 # OpenAI integration
 try:
-    from openai import OpenAI
+    from openai import OpenAI, OpenAIError
     OPENAI_AVAILABLE = True
 except ImportError:
     OPENAI_AVAILABLE = False
+
+    class OpenAIError(Exception):
+        """Stand-in so `except OpenAIError` works without the openai package."""
 
 
 def initialize_openai_client(service_name: str = ""):
