@@ -41,6 +41,16 @@ class RecommendationEngine:
             'track_favorites': set()   # tracks that received positive feedback
         }
 
+    @staticmethod
+    def track_key(artist: str, name: str) -> str:
+        """
+        Identify a track for feedback (likes, dislikes, blacklist/favourites).
+
+        Artist and title together: the demo library has same-title songs by
+        different artists ("Hurt", "Mad World", "Hallelujah").
+        """
+        return f"{artist}_{name}"
+
     def learn_user_preferences(self, user_tracks_df: pd.DataFrame):
         """Learn user preferences from their music library"""
         if user_tracks_df.empty:
@@ -200,7 +210,8 @@ class RecommendationEngine:
 
         for _, track in scored_df.iterrows():
             artist = track.get('artist', '')
-            track_id = track.get('track_id', str(track.name))
+            # Same key the UI records feedback under; the row index never matched it.
+            track_id = self.track_key(artist, track.get('name', ''))
 
             # Start with neutral score
             feedback_score = 0.5
@@ -258,11 +269,12 @@ class RecommendationEngine:
         sorted_df = scored_df.sort_values('composite_score', ascending=False)
 
         playlist = []
+        chosen = set()  # index labels already in the playlist
 
         # Use a combination of top scores and diversity
         top_candidates = sorted_df.head(min(playlist_size * 3, len(sorted_df)))
 
-        for _, track in top_candidates.iterrows():
+        for label, track in top_candidates.iterrows():
             if len(playlist) >= playlist_size:
                 break
 
@@ -272,20 +284,16 @@ class RecommendationEngine:
             artist_count = sum(1 for p in playlist if p.get('artist', '') == artist)
             max_per_artist = max(1, playlist_size // 10)  # Max 10% from same artist
 
-            if artist_count < max_per_artist:
+            # Sometimes include an over-represented artist anyway, for diversity
+            if artist_count < max_per_artist or random.random() < diversity_factor:
                 playlist.append(track.to_dict())
-            elif random.random() < diversity_factor:
-                # Sometimes include anyway for diversity
-                playlist.append(track.to_dict())
+                chosen.add(label)
 
-        # Fill remaining slots with random high-scoring tracks
-        while len(playlist) < playlist_size and len(playlist) < len(sorted_df):
-            remaining_tracks = sorted_df[~sorted_df.index.isin([p.get('index', -1) for p in playlist])]
-            if not remaining_tracks.empty:
-                random_track = remaining_tracks.sample(1).iloc[0]
-                playlist.append(random_track.to_dict())
-            else:
-                break
+        # Fill remaining slots with random tracks not already in the playlist
+        remaining_tracks = sorted_df[~sorted_df.index.isin(chosen)]
+        shortfall = min(playlist_size - len(playlist), len(remaining_tracks))
+        if shortfall > 0:
+            playlist.extend(remaining_tracks.sample(shortfall).to_dict('records'))
 
         return pd.DataFrame(playlist)
 

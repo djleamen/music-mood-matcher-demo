@@ -381,7 +381,7 @@ def demo_mood_matcher():
 
             with col3:
                 # Enhanced feedback system with persistent display
-                track_id = f"{track['artist']}_{track['name']}"
+                track_id = RecommendationEngine.track_key(track['artist'], track['name'])
                 track_features = {
                     'valence': track.get('valence', 0.5),
                     'energy': track.get('energy', 0.5),
