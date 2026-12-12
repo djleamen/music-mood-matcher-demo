@@ -14,7 +14,7 @@ def test_streamlit_app():
 
     # Test if the app is running
     try:
-        response = requests.get("http://localhost:8505", timeout=5)
+        response = requests.get("http://localhost:8501", timeout=5)
         if response.status_code == 200:
             print("✅ Streamlit app is running and accessible")
         else:
@@ -42,7 +42,7 @@ def test_streamlit_app():
     print("□ Verify song remains visible with 'Noted!' status")
     print("□ Generate a new playlist and verify feedback persists")
 
-    print("\n🚀 App URL: http://localhost:8505")
+    print("\n🚀 App URL: http://localhost:8501")
     print("📊 Go to the Mood Matcher page to test the functionality!")
 
     return True

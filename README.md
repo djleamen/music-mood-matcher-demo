@@ -36,7 +36,7 @@ An intelligent music recommendation system that analyzes your mood through natur
 - **Interactive Charts**: Explore your data with dynamic visualizations
 
 ### 🔬 **Demo Data Experience**
-- **Realistic Music Library**: 200+ carefully curated demo tracks across all genres
+- **Realistic Music Library**: 173 curated demo tracks across five moods (happy, sad, energetic, calm, romantic)
 - **Diverse Moods**: Experience recommendations for happy, sad, energetic, calm, and more
 - **No Setup Required**: Try all features immediately without any API keys
 
@@ -93,7 +93,7 @@ Navigate to `http://localhost:8501` to access the interactive demo.
    - Maps your emotion to audio features
 
 3. **Get Recommendations**: Receive a personalized playlist with:
-   - 20 carefully selected tracks
+   - 3–10 tracks (5 by default, set with the Playlist Size slider)
    - Detailed explanations for each recommendation
    - Audio feature visualizations
 
@@ -121,17 +121,21 @@ OPENAI_API_KEY=your_api_key_here
 
 ### 📁 **Project Structure**
 ```
-musicanalyzer-demo/
+music-mood-matcher-demo/
 ├── demo.py                 # Main Streamlit application
+├── demo_data.py            # The 173 demo tracks and their audio features
 ├── core/                   # Core AI modules
 │   ├── __init__.py
 │   ├── mood_analyzer.py    # NLP and mood detection
-│   ├── music_analyzer.py   # Audio feature analysis
-│   └── recommendation.py   # Recommendation engine
+│   ├── music_analyzer.py   # Audio feature analysis and clustering (not used by the UI yet)
+│   ├── recommendation.py   # Recommendation engine
+│   └── utils.py            # OpenAI client setup and model selection (OPENAI_MODEL)
+├── test_app.py             # Manual test checklist; checks the app is up on :8501
+├── quickstart-guide.md     # Short setup guide
 ├── requirements.txt        # Python dependencies
-├── start_demo.sh          # Launch script
-├── .env.example           # Environment template
-└── README.md              # This file
+├── start_demo.sh           # Launch script
+├── .env.example            # Environment template
+└── README.md               # This file
 ```
 
 ### 🧠 **AI Components**
@@ -157,13 +161,14 @@ musicanalyzer-demo/
 5. **Contextual Recommendations**: AI considers your specific mood description when selecting music
 
 #### **Music Analyzer**
+*Library code in `core/music_analyzer.py`; the demo UI doesn't call it yet.*
 - **Audio Features**: Analyzes danceability, energy, valence, tempo, etc.
 - **Clustering**: Groups similar tracks using K-means
 - **Feature Scaling**: Normalizes audio characteristics
 - **Correlation Analysis**: Finds patterns in music preferences
 
 #### **Recommendation Engine**
-- **Cosine Similarity**: Matches tracks to mood profiles
+- **Range Matching**: Scores each track's audio features against the target ranges for the detected mood
 - **Weighted Scoring**: Balances multiple recommendation factors
 - **Diversity Injection**: Ensures playlist variety
 - **Feedback Learning**: Adapts to user preferences over time
