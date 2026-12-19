@@ -67,5 +67,6 @@ def test_same_seed_gives_the_same_playlist():
         return list(engine.generate_mood_playlist(SAD, library, playlist_size=8, diversity_factor=0.5,
                                                   use_ai_enhancement=False)['name'])
 
-    assert playlist_for(7) == playlist_for(7)
+    first_run, second_run = playlist_for(7), playlist_for(7)
+    assert first_run == second_run
     assert len({tuple(playlist_for(seed)) for seed in range(10)}) > 1
