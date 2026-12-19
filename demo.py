@@ -71,7 +71,7 @@ st.markdown("""
 
 def create_demo_data():
     """Create demo music data for demonstration"""
-    np.random.seed(42)
+    rng = np.random.default_rng(42)
 
     # Get demo tracks from external file
     tracks_data = TRACKS_DATA.copy()
@@ -79,11 +79,11 @@ def create_demo_data():
     # Add more audio features
     for track in tracks_data:
         track.update({
-            "speechiness": np.random.uniform(0.03, 0.2),
-            "instrumentalness": np.random.uniform(0.0, 0.1),
-            "liveness": np.random.uniform(0.05, 0.3),
-            "loudness": np.random.uniform(-15, -5),
-            "popularity": np.random.randint(40, 95),
+            "speechiness": rng.uniform(0.03, 0.2),
+            "instrumentalness": rng.uniform(0.0, 0.1),
+            "liveness": rng.uniform(0.05, 0.3),
+            "loudness": rng.uniform(-15, -5),
+            "popularity": int(rng.integers(40, 95)),
             "id": f"demo_{len(tracks_data)}_{track['name'].replace(' ', '_')}",
             "playlist_name": "Demo Playlist"
         })

@@ -1,6 +1,4 @@
 """Per-track feedback and playlist assembly in the standard (non-AI) path."""
-import random
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -45,8 +43,7 @@ def test_playlist_never_repeats_a_track(engine):
     library = tracks(*[('Same Artist', f'Song {i}') for i in range(10)])
 
     for seed in range(25):
-        random.seed(seed)
-        np.random.seed(seed)
+        engine.rng = np.random.default_rng(seed)
         playlist = engine.generate_mood_playlist(SAD, library, playlist_size=5,
                                                  diversity_factor=0.0, use_ai_enhancement=False)
         assert len(playlist) == 5
@@ -58,3 +55,17 @@ def test_playlist_is_capped_by_library_size(engine):
     playlist = engine.generate_mood_playlist(SAD, library, playlist_size=5,
                                              diversity_factor=0.0, use_ai_enhancement=False)
     assert sorted(playlist['name']) == ['Song 0', 'Song 1', 'Song 2']
+
+
+def test_same_seed_gives_the_same_playlist():
+    # The filler tracks and diversity exceptions are random; a seed fixes them.
+    library = tracks(*[('Same Artist', f'Song {i}') for i in range(20)])
+
+    def playlist_for(seed):
+        engine = RecommendationEngine(random_seed=seed)
+        engine.openai_client = None
+        return list(engine.generate_mood_playlist(SAD, library, playlist_size=8, diversity_factor=0.5,
+                                                  use_ai_enhancement=False)['name'])
+
+    assert playlist_for(7) == playlist_for(7)
+    assert len({tuple(playlist_for(seed)) for seed in range(10)}) > 1

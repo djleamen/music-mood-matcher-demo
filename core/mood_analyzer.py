@@ -316,7 +316,7 @@ class MoodAnalyzer:
 
                 confidence = min(max(result.get('confidence', 0.8), 0.0), 1.0)
                 reasoning = result.get('reasoning', 'AI analysis')
-                mood_scores = result.get('mood_scores', {mood: 0.1 for mood in available_moods})
+                mood_scores = result.get('mood_scores', dict.fromkeys(available_moods, 0.1))
 
                 # Ensure all moods have scores
                 for mood in available_moods:
@@ -340,7 +340,7 @@ class MoodAnalyzer:
                     'method': 'openai'
                 }
 
-            except (json.JSONDecodeError, ValueError) as e:
+            except ValueError as e:  # includes json.JSONDecodeError
                 print(f"⚠️ Failed to parse OpenAI response: {e}")
                 print(f"Raw response: {result_text}")
                 return self.analyze_mood_fallback(text)

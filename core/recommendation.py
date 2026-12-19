@@ -1,8 +1,7 @@
 import os
 import json
 import pickle
-import random
-from typing import Dict
+from typing import Dict, Optional
 
 import pandas as pd
 import numpy as np
@@ -12,8 +11,13 @@ from .utils import OPENAI_MODEL, OpenAIError, initialize_openai_client
 
 
 class RecommendationEngine:
-    def __init__(self):
-        """Initialize recommendation engine"""
+    def __init__(self, random_seed: Optional[int] = None):
+        """Initialize recommendation engine.
+
+        random_seed makes the engine's random choices (fallback picks, filler
+        tracks, diversity exceptions) reproducible; None varies them per run.
+        """
+        self.rng = np.random.default_rng(random_seed)
         self.user_preferences = {}
         self.feedback_data = []
         self.scaler = MinMaxScaler()
@@ -122,7 +126,7 @@ class RecommendationEngine:
 
         if not available_features or not audio_preferences:
             # If no preferences available, use random scoring
-            scored_df['mood_score'] = np.random.random(len(tracks_df))
+            scored_df['mood_score'] = self.rng.random(len(tracks_df))
             return scored_df
 
         mood_scores = []
@@ -285,7 +289,7 @@ class RecommendationEngine:
             max_per_artist = max(1, playlist_size // 10)  # Max 10% from same artist
 
             # Sometimes include an over-represented artist anyway, for diversity
-            if artist_count < max_per_artist or random.random() < diversity_factor:
+            if artist_count < max_per_artist or self.rng.random() < diversity_factor:
                 playlist.append(track.to_dict())
                 chosen.add(label)
 
@@ -293,7 +297,7 @@ class RecommendationEngine:
         remaining_tracks = sorted_df[~sorted_df.index.isin(chosen)]
         shortfall = min(playlist_size - len(playlist), len(remaining_tracks))
         if shortfall > 0:
-            playlist.extend(remaining_tracks.sample(shortfall).to_dict('records'))
+            playlist.extend(remaining_tracks.sample(shortfall, random_state=self.rng).to_dict('records'))
 
         return pd.DataFrame(playlist)
 
@@ -428,7 +432,7 @@ class RecommendationEngine:
         available_features = [f for f in audio_features if f in all_tracks_df.columns]
 
         if not available_features:
-            return all_tracks_df.sample(min(n_similar, len(all_tracks_df)))
+            return all_tracks_df.sample(min(n_similar, len(all_tracks_df)), random_state=self.rng)
 
         # Get target track features
         target_track = all_tracks_df.loc[track_id, available_features]
@@ -639,7 +643,7 @@ class RecommendationEngine:
         """Pre-filter tracks based on audio features to reduce dataset size for ChatGPT analysis"""
 
         if not audio_preferences or tracks_df.empty:
-            return tracks_df.sample(min(max_tracks, len(tracks_df)))
+            return tracks_df.sample(min(max_tracks, len(tracks_df)), random_state=self.rng)
 
         # Score tracks based on audio preferences
         scored_tracks = self._score_tracks_for_mood(tracks_df, audio_preferences)
@@ -885,6 +889,6 @@ Respond with JSON:
 
             return json.loads(result_text)
 
-        except (KeyError, AttributeError, ValueError, json.JSONDecodeError, OpenAIError) as e:
+        except (KeyError, AttributeError, ValueError, OpenAIError) as e:  # ValueError includes JSONDecodeError
             print(f"⚠️ AI song comparison failed: {e}")
             return {}

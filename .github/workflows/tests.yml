@@ -17,6 +17,9 @@ jobs:
         python-version: "3.12"
         cache: pip
     - name: Install dependencies
-      run: pip install -r requirements.txt pytest
+      # Pinned with hashes and wheels only, so no package runs a setup script.
+      # requirements-ci.in says how to regenerate the lock.
+      run: |
+        pip install --only-binary :all: --require-hashes -r requirements-ci.txt
     - name: Run tests
       run: python -m pytest -q
