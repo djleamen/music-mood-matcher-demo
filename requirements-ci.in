@@ -1,0 +1,7 @@
+# CI dependencies: the app requirements plus the test and lint tools.
+# requirements-ci.txt is generated from this file and pins every package with
+# hashes for Python 3.11+. After changing either file, regenerate it with the
+# uv command in its header.
+-r requirements.txt
+pytest
+pylint

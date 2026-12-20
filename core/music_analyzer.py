@@ -3,6 +3,7 @@ import pickle
 from typing import Dict, List, Tuple, Optional
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import seaborn as sns
 from sklearn.cluster import KMeans
@@ -16,8 +17,13 @@ from .mood_analyzer import MoodAnalyzer
 
 
 class MusicAnalyzer:
-    def __init__(self):
-        """Initialize music analyzer with audio feature definitions"""
+    def __init__(self, random_seed: Optional[int] = None):
+        """Initialize music analyzer with audio feature definitions.
+
+        random_seed makes the random track picks reproducible; None varies them
+        per run. The models use a fixed random_state, as before.
+        """
+        self.rng = np.random.default_rng(random_seed)
         self.audio_features = [
             'danceability', 'energy', 'key', 'loudness', 'mode',
             'speechiness', 'acousticness', 'instrumentalness',
@@ -102,7 +108,7 @@ class MusicAnalyzer:
 
         # Apply PCA for dimensionality reduction (optional)
         if len(available_features) > 3:
-            self.pca = PCA(n_components=min(3, len(available_features)))
+            self.pca = PCA(n_components=min(3, len(available_features)), random_state=42)
             self.pca.fit_transform(scaled_features)
 
         # Perform clustering
@@ -130,7 +136,7 @@ class MusicAnalyzer:
 
             # Get representative tracks (only include columns that exist)
             track_columns = [c for c in ['name', 'artist', 'playlist_name'] if c in cluster_data.columns]
-            representative_tracks = cluster_data.sample(min(5, len(cluster_data)))[
+            representative_tracks = cluster_data.sample(min(5, len(cluster_data)), random_state=self.rng)[
                 track_columns
             ].to_dict('records') if 'name' in cluster_data.columns else []
 
@@ -192,7 +198,7 @@ class MusicAnalyzer:
             x_train, x_test, y_train, y_test = train_test_split(feature_matrix, y, test_size=0.2, random_state=42)
 
             # Train model
-            model = RandomForestRegressor(n_estimators=100, random_state=42)
+            model = RandomForestRegressor(n_estimators=100, min_samples_leaf=1, max_features=1.0, random_state=42)
             model.fit(x_train, y_train)
 
             # Evaluate model
@@ -282,7 +288,7 @@ class MusicAnalyzer:
         mood_preferences = analyzer.mood_mappings.get(mood, {})
 
         if not mood_preferences:
-            return df.sample(min(n_recommendations, len(df)))
+            return df.sample(min(n_recommendations, len(df)), random_state=self.rng)
 
         # Filter based on mood preferences
         filtered_df = df.copy()
@@ -298,7 +304,7 @@ class MusicAnalyzer:
                     & (filtered_df[feature] <= max_val)
                 ]
 
-        return filtered_df.sample(min(n_recommendations, len(filtered_df)))
+        return filtered_df.sample(min(n_recommendations, len(filtered_df)), random_state=self.rng)
 
     def visualize_music_analysis(self, df: pd.DataFrame, save_path: Optional[str] = None):
         """Create visualizations of music analysis"""
