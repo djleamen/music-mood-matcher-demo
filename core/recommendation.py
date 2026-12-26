@@ -1,7 +1,7 @@
 import os
 import json
 import pickle
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import pandas as pd
 import numpy as np
@@ -11,6 +11,14 @@ from .utils import OPENAI_MODEL, OpenAIError, initialize_openai_client
 
 
 class RecommendationEngine:
+    DEFAULT_WEIGHTS = {
+        'mood_match': 0.4,
+        'user_preference': 0.3,
+        'popularity': 0.1,
+        'diversity': 0.1,
+        'feedback_history': 0.1
+    }
+
     def __init__(self, random_seed: Optional[int] = None):
         """Initialize recommendation engine.
 
@@ -28,13 +36,7 @@ class RecommendationEngine:
         self.openai_client = initialize_openai_client("recommendations")
 
         # Recommendation weights
-        self.weights = {
-            'mood_match': 0.4,
-            'user_preference': 0.3,
-            'popularity': 0.1,
-            'diversity': 0.1,
-            'feedback_history': 0.1
-        }
+        self.weights = dict(self.DEFAULT_WEIGHTS)
 
         # Enhanced feedback learning
         self.learned_preferences = {
@@ -77,6 +79,27 @@ class RecommendationEngine:
         feature_data = user_tracks_df[available_features].fillna(user_tracks_df[available_features].median())
         self.track_vectors = self.scaler.fit_transform(feature_data)
         self.track_index = user_tracks_df.index.tolist()
+
+    def learn_from_liked_tracks(self, all_tracks_df: pd.DataFrame):
+        """Learn user preferences from the tracks the user liked"""
+        keys = [self.track_key(artist, name)
+                for artist, name in zip(all_tracks_df['artist'], all_tracks_df['name'])]
+        self.user_preferences = {}  # forget likes that were since withdrawn
+        self.learn_user_preferences(
+            all_tracks_df[[key in self.learned_preferences['track_favorites'] for key in keys]])
+
+    def reset_feedback(self):
+        """Forget all feedback and everything learned from it"""
+        self.feedback_data = []
+        self.user_preferences = {}
+        self.weights = dict(self.DEFAULT_WEIGHTS)
+        self.learned_preferences = {
+            'artist_preferences': {},
+            'feature_preferences': {},
+            'genre_preferences': {},
+            'track_blacklist': set(),
+            'track_favorites': set()
+        }
 
     def generate_mood_playlist(self,
                                mood_analysis: Dict,
@@ -241,15 +264,6 @@ class RecommendationEngine:
             feedback_scores.append(feedback_score)
 
         scored_df['feedback_score'] = feedback_scores
-
-        # Apply feedback adjustment to final score
-        scored_df['final_score'] = (
-            scored_df['mood_score'] * self.weights['mood_match'] +
-            scored_df.get('user_score', 0.5) * self.weights['user_preference'] +
-            scored_df['feedback_score'] * self.weights['feedback_history'] +
-            scored_df.get('popularity_score', 0.5) * self.weights['popularity']
-        )
-
         return scored_df
 
     def _generate_diverse_playlist(
@@ -617,7 +631,7 @@ class RecommendationEngine:
 
             # Parse ChatGPT response
             result_text = response.choices[0].message.content.strip()
-            recommended_ids = self._parse_chatgpt_recommendations(result_text)
+            recommended_ids, song_explanations = self._parse_chatgpt_recommendations(result_text)
 
             # Build final playlist from recommendations
             recommended_playlist = self._build_playlist_from_chatgpt_recs(
@@ -627,7 +641,8 @@ class RecommendationEngine:
             if not recommended_playlist.empty:
                 # Add explanation for each track
                 recommended_playlist['ai_explanation'] = recommended_playlist.apply(
-                    lambda row: self._get_ai_song_explanation(row, mood), axis=1
+                    lambda row: song_explanations.get(str(row.name)) or self._get_ai_song_explanation(row, mood),
+                    axis=1
                 )
                 return recommended_playlist
             # Fallback to standard method
@@ -649,8 +664,7 @@ class RecommendationEngine:
         scored_tracks = self._score_tracks_for_mood(tracks_df, audio_preferences)
 
         # Return top scoring tracks
-        top_tracks = scored_tracks.nlargest(max_tracks, 'mood_score')
-        return top_tracks.drop('mood_score', axis=1)
+        return scored_tracks.nlargest(max_tracks, 'mood_score')
 
     def _create_song_analysis_prompt(self, mood: str, reasoning: str, songs: list, playlist_size: int, audio_preferences: Dict) -> str:
         """Create a detailed prompt for ChatGPT song analysis"""
@@ -661,8 +675,9 @@ class RecommendationEngine:
             pref_description = f"""
 Target Audio Features for {mood} mood:
 """
-            for feature, (min_val, max_val) in audio_preferences.items():
-                if feature != 'description':
+            for feature, preference in audio_preferences.items():
+                if feature != 'description':  # the only entry that isn't a range
+                    min_val, max_val = preference
                     pref_description += f"- {feature}: {min_val:.2f} to {max_val:.2f}\n"
 
         prompt = f"""
@@ -702,8 +717,8 @@ Focus on songs that truly capture the essence of the "{mood}" mood. Return only 
 """
         return prompt
 
-    def _parse_chatgpt_recommendations(self, response_text: str) -> list:
-        """Parse ChatGPT response to extract recommended song IDs"""
+    def _parse_chatgpt_recommendations(self, response_text: str) -> Tuple[list, Dict]:
+        """Parse ChatGPT response to extract recommended song IDs and why each one fits"""
         try:
             # Clean up the response
             if '```json' in response_text:
@@ -712,11 +727,11 @@ Focus on songs that truly capture the essence of the "{mood}" mood. Return only 
                 response_text = response_text.split('```')[1].split('```')[0]
 
             result = json.loads(response_text)
-            return result.get('recommended_song_ids', [])
+            return result.get('recommended_song_ids', []), result.get('song_explanations') or {}
 
         except json.JSONDecodeError as e:
             print(f"⚠️ Failed to parse ChatGPT recommendations: {e}")
-            return []
+            return [], {}
 
     def _build_playlist_from_chatgpt_recs(self, filtered_tracks: pd.DataFrame, recommended_ids: list,
                                         playlist_size: int) -> pd.DataFrame:
