@@ -9,6 +9,8 @@ An intelligent music recommendation system that analyzes your mood through natur
 ![License](https://img.shields.io/github/license/djleamen/music-mood-matcher-demo)
 ![Last Commit](https://img.shields.io/github/last-commit/djleamen/music-mood-matcher-demo)
 
+![Mood Matcher page: "I made pancakes and feel wonderful" is detected as happy, with a matching playlist](docs/mood_matcher.png)
+
 ## ✨ Demo Features
 
 ### 🎭 **Intelligent Mood Detection**
@@ -130,6 +132,8 @@ music-mood-matcher-demo/
 │   ├── music_analyzer.py   # Audio feature analysis and clustering (not used by the UI yet)
 │   ├── recommendation.py   # Recommendation engine
 │   └── utils.py            # OpenAI client setup and model selection (OPENAI_MODEL)
+├── tests/                  # Automated tests (run with: python -m pytest)
+├── docs/                   # Screenshot
 ├── test_app.py             # Manual test checklist; checks the app is up on :8501
 ├── quickstart-guide.md     # Short setup guide
 ├── requirements.txt        # Python dependencies
@@ -171,7 +175,7 @@ music-mood-matcher-demo/
 - **Range Matching**: Scores each track's audio features against the target ranges for the detected mood
 - **Weighted Scoring**: Balances multiple recommendation factors
 - **Diversity Injection**: Ensures playlist variety
-- **Feedback Learning**: Adapts to user preferences over time
+- **Feedback Learning**: Favors songs similar to the ones you liked, and ranks disliked songs lower
 
 ### 🔬 **Machine Learning Pipeline**
 1. **Text Processing**: Clean and tokenize mood descriptions
@@ -226,10 +230,12 @@ pip install --upgrade -r requirements.txt
 ```
 
 #### **NLTK Data Missing**
+The app downloads the VADER lexicon the first time it starts. Without a connection it uses a much simpler
+word list instead. To install the lexicon yourself:
+
 ```python
 import nltk
 nltk.download('vader_lexicon')
-nltk.download('punkt')
 ```
 
 #### **Port Already in Use**
