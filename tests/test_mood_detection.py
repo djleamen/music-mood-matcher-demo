@@ -1,4 +1,7 @@
 """Mood detection without an API key."""
+from unittest.mock import MagicMock
+
+import pandas as pd
 import pytest
 
 from core.mood_analyzer import MoodAnalyzer
@@ -46,9 +49,13 @@ def test_text_without_mood_words_scores_nothing(analyzer):
     assert set(analyzer.detect_mood_keywords("").values()) == {0}
 
 
-def test_every_mood_builds_a_chatgpt_prompt(analyzer):
+def test_every_mood_asks_chatgpt(analyzer):
     # The mood's description used to be unpacked as a range, so ChatGPT was never asked.
-    engine = RecommendationEngine()
+    tracks = pd.DataFrame([{'name': 'Song', 'artist': 'Artist', 'valence': 0.5, 'energy': 0.5}])
     for mood, preferences in analyzer.mood_mappings.items():
-        prompt = engine._create_song_analysis_prompt(mood, '', [], 5, preferences)
-        assert "- valence:" in prompt
+        engine = RecommendationEngine()
+        engine.openai_client = MagicMock()
+        ask = engine.openai_client.chat.completions.create
+        ask.side_effect = ValueError("stop once the prompt is sent")
+        engine.generate_mood_playlist({'primary_mood': mood, 'audio_preferences': preferences}, tracks)
+        assert "- valence:" in ask.call_args.kwargs['messages'][1]['content']
