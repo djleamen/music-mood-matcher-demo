@@ -297,7 +297,7 @@ This is a demo project, but you can extend it:
 
 ## 📄 License
 
-This demo is provided for educational and demonstration purposes. 
+[MIT](LICENSE). This is a demo, built for learning.
 
 ## 🙏 Acknowledgments
 
