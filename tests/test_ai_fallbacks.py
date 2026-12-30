@@ -78,3 +78,17 @@ def test_song_analysis_and_comparison_survive_api_error():
 
     assert isinstance(engine.get_ai_song_analysis(song, 'sad'), str)
     assert isinstance(engine.compare_songs_for_mood([song, dict(song, name='Song 1')], 'sad'), dict)
+
+
+def test_chatgpt_picks_and_explanations_are_used(tracks):
+    engine = RecommendationEngine()
+    engine.openai_client = replying(
+        '{"recommended_song_ids": ["3", "7"], "song_explanations": {"3": "Slow and tender"}}')
+    mood = dict(SAD, audio_preferences=MoodAnalyzer().mood_mappings['sad'])
+
+    playlist = engine.generate_mood_playlist(mood, tracks, playlist_size=2)
+
+    assert list(playlist['name']) == ['Song 3', 'Song 7']
+    assert playlist.iloc[0]['ai_explanation'] == "Slow and tender"
+    assert playlist.iloc[1]['ai_explanation']
+    assert playlist['mood_score'].between(0, 1).all()

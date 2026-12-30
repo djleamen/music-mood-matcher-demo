@@ -70,3 +70,28 @@ def test_same_seed_gives_the_same_playlist():
     first_run, second_run = playlist_for(7), playlist_for(7)
     assert first_run == second_run
     assert len({tuple(playlist_for(seed)) for seed in range(10)}) > 1
+
+
+def test_preferences_come_from_liked_tracks_only(engine):
+    library = tracks(('A', 'Quiet'), ('B', 'Loud'))
+    library['energy'] = [0.1, 0.9]
+    engine.add_feedback(track_key('B', 'Loud'), 'B', 'happy', 1.0)
+    engine.learn_from_liked_tracks(library)
+    assert engine.user_preferences['energy'] == pytest.approx(0.9)
+
+    engine.add_feedback(track_key('B', 'Loud'), 'B', 'happy', 0.0)
+    engine.learn_from_liked_tracks(library)
+    assert engine.user_preferences == {}
+
+
+def test_reset_forgets_everything(engine):
+    library = tracks(('A', 'One'))
+    for _ in range(12):
+        engine.add_feedback(track_key('A', 'One'), 'A', 'sad', 1.0)
+    engine.learn_from_liked_tracks(library)
+    assert engine.weights != engine.DEFAULT_WEIGHTS
+
+    engine.reset_feedback()
+
+    assert engine.weights == engine.DEFAULT_WEIGHTS
+    assert not engine.user_preferences and not engine.feedback_data

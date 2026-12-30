@@ -12,15 +12,24 @@ from textblob import TextBlob
 
 from .utils import OPENAI_MODEL, OpenAIError, initialize_openai_client
 
-# Download required NLTK data
-try:
-    nltk.data.find('vader_lexicon')
-    nltk.data.find('punkt')
+
+
+def _load_vader() -> bool:
+    """Make sure NLTK's VADER lexicon is installed, downloading it once if needed"""
+    try:
+        nltk.data.find('sentiment/vader_lexicon.zip')
+        return True
+    except LookupError:
+        # Returns False (without raising) when there is no internet connection
+        return nltk.download('vader_lexicon', quiet=True)
+
+
+NLTK_AVAILABLE = _load_vader()
+
+if NLTK_AVAILABLE:
     from nltk.sentiment.vader import SentimentIntensityAnalyzer
-    NLTK_AVAILABLE = True
-except (LookupError, OSError):
+else:
     print("⚠️ NLTK data not available. Using fallback sentiment analysis.")
-    NLTK_AVAILABLE = False
 
     # Fallback sentiment analyzer
     class SentimentIntensityAnalyzer:
@@ -28,7 +37,7 @@ except (LookupError, OSError):
         def polarity_scores(self, text):
             """Analyze sentiment polarity of text"""
             # Simple rule-based sentiment analysis
-            text = text.lower()
+            words = _without_negated(re.findall(r"[a-z]+", text.lower().replace("'", "")))
             positive_words = [
                 'happy',
                 'joy',
@@ -52,14 +61,15 @@ except (LookupError, OSError):
                 'horrible',
                 'upset']
 
-            pos_count = sum(1 for word in positive_words if word in text)
-            neg_count = sum(1 for word in negative_words if word in text)
+            pos_count = sum(1 for word in words if word in positive_words)
+            neg_count = sum(1 for word in words if word in negative_words)
 
-            total_words = len(text.split())
+            total_words = len(words)
             pos_score = pos_count / max(total_words, 1)
             neg_score = neg_count / max(total_words, 1)
 
-            compound = pos_score - neg_score
+            # From -1 (all negative) to 1 (all positive), like VADER's
+            compound = (pos_count - neg_count) / max(pos_count + neg_count, 1)
             neutral = max(0, 1 - pos_score - neg_score)
 
             return {
@@ -73,6 +83,29 @@ except (LookupError, OSError):
             """Check if text has positive sentiment"""
             scores = self.polarity_scores(text)
             return scores['compound'] > 0
+
+
+# Endings that keep a word's meaning: "relax" also matches "relaxing", but "past"
+# doesn't match "pasta" and "work" doesn't match "network"
+WORD_ENDINGS = {'', 's', 'd', 'ed', 'ing', 'ly', 'ness'}
+
+# Words that reverse the next few: "not sad", "don't feel very happy"
+NEGATIONS = {'not', 'no', 'never', 'without', 'dont', 'isnt', 'arent', 'wasnt', 'cant',
+             'cannot', 'didnt', 'doesnt', 'wont', 'aint', 'hardly'}
+NEGATION_REACH = 3
+
+
+def _matches(word: str, keyword: str) -> bool:
+    """Whether a word is the keyword, or a longer keyword with a common ending"""
+    if word == keyword:
+        return True
+    return len(keyword) >= 4 and word.startswith(keyword) and word[len(keyword):] in WORD_ENDINGS
+
+
+def _without_negated(words: List[str]) -> List[str]:
+    """Drop the words that follow a negation"""
+    return [word for i, word in enumerate(words)
+            if not NEGATIONS.intersection(words[max(0, i - NEGATION_REACH):i])]
 
 
 class MoodAnalyzer:
@@ -220,8 +253,8 @@ class MoodAnalyzer:
 
     def detect_mood_keywords(self, text: str) -> Dict[str, float]:
         """Detect mood based on keyword matching"""
-        text = self.preprocess_text(text)
-        words = text.split()
+        all_words = self.preprocess_text(text).split()
+        words = _without_negated(all_words)
 
         mood_scores = {}
 
@@ -230,23 +263,15 @@ class MoodAnalyzer:
             matches = 0
 
             for word in words:
-                for keyword in keywords:
-                    # More precise matching to avoid false positives
-                    if word == keyword:
-                        score += 2  # Exact match gets higher score
-                        matches += 1
-                        break
-                    if len(keyword) >= 4 and (keyword in word or word in keyword):
-                        # Only allow partial matches for longer keywords
-                        score += 1
-                        matches += 1
-                        break
+                if word in keywords:
+                    score += 2  # Exact match gets higher score
+                    matches += 1
+                elif any(_matches(word, keyword) for keyword in keywords):
+                    score += 1
+                    matches += 1
 
             # Normalize by text length but give weight to number of matches
-            if len(words) > 0:
-                mood_scores[mood] = (score / len(words)) + (matches * 0.1)
-            else:
-                mood_scores[mood] = 0
+            mood_scores[mood] = (score / len(all_words)) + (matches * 0.1) if all_words else 0
 
         return mood_scores
 
@@ -351,10 +376,11 @@ class MoodAnalyzer:
 
     def analyze_mood_fallback(self, text: str) -> Dict:
         """Fallback mood analysis using the original method"""
-        text = self.preprocess_text(text)
-
-        # Get sentiment analysis
+        # Get sentiment analysis from the original text: VADER uses punctuation,
+        # capitals and contractions such as "don't"
         sentiment = self.analyze_sentiment(text)
+
+        text = self.preprocess_text(text)
 
         # Get keyword-based mood detection
         keyword_moods = self.detect_mood_keywords(text)
@@ -383,43 +409,37 @@ class MoodAnalyzer:
 
     def _determine_primary_mood(self, sentiment: Dict, keyword_moods: Dict, text: str) -> str:
         """Determine primary mood from sentiment and keyword analysis"""
-        text_lower = text.lower()
+        words = _without_negated(self.preprocess_text(text).split())
+
+        def mentions(*terms: str) -> bool:
+            return any(_matches(word, term) for word in words for term in terms)
 
         # Direct keyword priority checks - highest priority
-        if 'sad' in text_lower:
+        if mentions('sad'):
             return 'sad'
-        if 'angry' in text_lower or 'mad' in text_lower:
+        if mentions('angry', 'mad'):
             return 'angry'
-        if 'romantic' in text_lower or 'love' in text_lower:
+        if mentions('romantic', 'love'):
             return 'romantic'
-        if 'nostalgic' in text_lower:
+        if mentions('nostalgic'):
             return 'nostalgic'
 
         # Check for energetic terms FIRST (before focus terms)
-        if any(term in text_lower for term in ['energetic', 'excited', 'pumped', 'hyped', 'workout', 'exercise']):
+        if mentions('energetic', 'excited', 'pumped', 'hyped', 'workout', 'exercise'):
             return 'energetic'
 
         # Check for party terms
-        if any(term in text_lower for term in ['party', 'dance', 'dancing', 'celebration', 'fun', 'clubbing']):
+        if mentions('party', 'dance', 'dancing', 'celebration', 'fun', 'clubbing'):
             return 'party'
 
         # Check for focus/concentration terms (after energetic check)
-        if any(
-            term in text_lower for term in [
-                'lock',
-                'concentrate',
-                'focus',
-                'study',
-                'studying',
-                'work',
-                'concentration']):
+        relaxed = mentions('chill', 'relax', 'calm', 'peaceful', 'tranquil', 'zen')
+        if mentions('lock', 'concentrate', 'focus', 'study', 'work', 'concentration'):
             # If it mentions chill/relax with study, it's calm studying
-            if any(term in text_lower for term in ['chill', 'relax', 'calm', 'peaceful']):
-                return 'calm'
-            return 'focused'
+            return 'calm' if relaxed else 'focused'
 
         # Check for chill/relaxing terms
-        if any(term in text_lower for term in ['chill', 'relax', 'calm', 'peaceful', 'tranquil', 'zen']):
+        if relaxed:
             return 'calm'
 
         # Check if any keywords were detected

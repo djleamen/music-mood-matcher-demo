@@ -47,7 +47,7 @@ streamlit run demo.py
 ## 📁 Clean Project Structure
 
 ```
-musicanalyzer/
+music-mood-matcher-demo/
 ├── demo.py              # Main app
 ├── core/                # AI modules
 │   ├── mood_analyzer.py
@@ -62,7 +62,7 @@ musicanalyzer/
 - ✅ **Mood Detection**: Natural language → emotion classification
 - ✅ **Music Matching**: AI-powered track recommendations  
 - ✅ **Analytics**: Visualize patterns and preferences
-- ✅ **500+ Demo Tracks**: No setup required
+- ✅ **173 Demo Tracks**: No setup required
 - ✅ **Interactive Interface**: Rate and provide feedback
 
 **🎵 Ready? Run `streamlit run demo.py` and explore!**

@@ -117,9 +117,27 @@ def save_feedback_data():
     """Save feedback data to persist learning"""
     if 'recommendation_engine' in st.session_state:
         feedback_file = 'data/user_feedback_data.pkl'
+        st.session_state.recommendation_engine.learn_from_liked_tracks(st.session_state.demo_tracks)
         st.session_state.recommendation_engine.save_recommendation_data(feedback_file)
-        # Learn from demo data
-        st.session_state.recommendation_engine.learn_user_preferences(st.session_state.demo_tracks)
+
+
+def select_example(example):
+    """Put an example in the mood text box"""
+    st.session_state.mood_input_area = example
+
+
+def record_feedback(track_id, artist, mood, track_features, feedback_key, liked):
+    """Learn from a like or dislike and remember it for display"""
+    st.session_state.recommendation_engine.add_feedback(
+        track_id=track_id,
+        artist=artist,
+        mood=mood,
+        rating=1.0 if liked else 0.0,
+        feedback_text="Liked" if liked else "Disliked",
+        track_features=track_features
+    )
+    save_feedback_data()  # Persist learning
+    st.session_state.track_feedback[feedback_key] = 'liked' if liked else 'disliked'
 
 
 def demo_home():
@@ -131,8 +149,7 @@ def demo_home():
         <h3>🎭 Interactive Demo</h3>
         <p>Experience the AI Music Mood Matcher with sample data! This demo shows how the system analyzes mood and
         recommends music.</p>
-        <p><strong>Note:</strong> This demo uses sample tracks. For full functionality with your Spotify playlists,
-        set up the Spotify API credentials.</p>
+        <p><strong>Note:</strong> This demo uses sample tracks. It doesn't connect to Spotify.</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -219,14 +236,9 @@ def demo_mood_matcher():
 
     col1, col2 = st.columns([2, 1])
 
-    # Initialize selected mood if not exists
-    if 'selected_mood' not in st.session_state:
-        st.session_state.selected_mood = ""
-
     with col1:
         mood_input = st.text_area(
             "Describe how you're feeling:",
-            value=st.session_state.selected_mood,
             placeholder="Type your mood here or select an example...",
             height=100,
             key="mood_input_area"
@@ -235,9 +247,8 @@ def demo_mood_matcher():
     with col2:
         st.write("**Quick Examples:**")
         for i, example in enumerate(mood_examples):
-            if st.button(f"📝 {example[:30]}...", key=f"example_{i}"):
-                st.session_state.selected_mood = example
-                st.rerun()
+            st.button(f"📝 {example[:30]}...", key=f"example_{i}",
+                      on_click=select_example, args=(example,))
 
     # Recommendation settings
     col1, col2 = st.columns(2)
@@ -256,9 +267,6 @@ def demo_mood_matcher():
             use_ai = False
 
     if st.button("🎵 Analyze Mood & Generate Playlist", type="primary"):
-        # Update session state with current input
-        if mood_input.strip():
-            st.session_state.selected_mood = mood_input
         if mood_input.strip():
             with st.spinner("Analyzing your mood..."):
                 # Analyze mood
@@ -267,8 +275,6 @@ def demo_mood_matcher():
                 # Store mood analysis and settings in session state
                 st.session_state.current_mood_analysis = mood_analysis
                 st.session_state.current_playlist_size = playlist_size
-                st.session_state.current_use_ai = use_ai
-                st.session_state.current_mood_input = mood_input
 
                 # Increment session counter for unique keys
                 st.session_state.session_counter += 1
@@ -292,8 +298,6 @@ def demo_mood_matcher():
     if 'current_recommendations' in st.session_state and st.session_state.current_recommendations is not None:
         mood_analysis = st.session_state.current_mood_analysis
         recommendations = st.session_state.current_recommendations
-        use_ai = st.session_state.current_use_ai
-        mood_input = st.session_state.current_mood_input
 
         # Display mood analysis
         st.subheader(f"🎭 Detected Mood: {mood_analysis['primary_mood'].title()}")
@@ -330,7 +334,7 @@ def demo_mood_matcher():
                 st.metric("Overall Sentiment", f"{sentiment['vader_compound']:.2f}")
 
         # Check if AI recommendations were used
-        if use_ai and hasattr(st.session_state.recommendation_engine, 'openai_client') and st.session_state.recommendation_engine.openai_client:
+        if 'ai_explanation' in recommendations:
             st.success("🚀 Enhanced with ChatGPT song analysis!")
         else:
             st.info("📊 Using standard algorithmic recommendations")
@@ -340,7 +344,7 @@ def demo_mood_matcher():
         audio_preferences = mood_analysis.get('audio_preferences', {})
 
         # Display recommendations
-        st.subheader("🎵 Your AI-Curated Playlist")
+        st.subheader("🎵 Your Playlist")
         st.markdown(f"*Based on your mood: {mood_analysis['primary_mood']}*")
 
         for i, (_, track) in enumerate(recommendations.iterrows()):
@@ -359,25 +363,12 @@ def demo_mood_matcher():
                 ai_explanation = track.get('ai_explanation', '')
                 if ai_explanation:
                     st.caption(f"🤖 AI: {ai_explanation}")
-                elif hasattr(st.session_state.recommendation_engine, 'openai_client') and st.session_state.recommendation_engine.openai_client:
-                    # Get AI analysis for this track
-                    with st.spinner("Getting AI analysis..."):
-                        try:
-                            detailed_analysis = st.session_state.recommendation_engine.get_ai_song_analysis(
-                                track.to_dict(), primary_mood, mood_input
-                            )
-                            st.caption(f"🤖 AI Analysis: {detailed_analysis}")
-                        except (AttributeError, KeyError, TypeError):
-                            st.caption("🔧 Algorithmic recommendation")
+                else:
+                    st.caption(st.session_state.recommendation_engine.get_recommendation_explanation(
+                        track.to_dict(), primary_mood))
 
             with col2:
-                # Show different scores if available
-                if 'mood_score' in track:
-                    mood_score = track['mood_score']
-                    st.metric("AI Score", f"{mood_score:.2f}")
-                else:
-                    mood_score = track.get('mood_match_score', 0.8)
-                    st.metric("Match", f"{mood_score:.1f}")
+                st.metric("Mood match", f"{track['mood_score']:.0%}")
 
             with col3:
                 # Enhanced feedback system with persistent display
@@ -406,35 +397,12 @@ def demo_mood_matcher():
                 else:
                     # Show feedback buttons
                     feedback_col1, feedback_col2 = st.columns(2)
-                    with feedback_col1:
-                        if st.button("👍", key=f"like_{i}"):
-                            # Add positive feedback
-                            st.session_state.recommendation_engine.add_feedback(
-                                track_id=track_id,
-                                artist=track['artist'],
-                                mood=primary_mood,
-                                rating=1.0,
-                                feedback_text="Liked",
-                                track_features=track_features
-                            )
-                            save_feedback_data()  # Persist learning
-                            st.session_state.track_feedback[track_feedback_key] = 'liked'
-                            # No st.rerun() needed - will update on next interaction
-
-                    with feedback_col2:
-                        if st.button("👎", key=f"dislike_{i}"):
-                            # Add negative feedback
-                            st.session_state.recommendation_engine.add_feedback(
-                                track_id=track_id,
-                                artist=track['artist'],
-                                mood=primary_mood,
-                                rating=0.0,
-                                feedback_text="Disliked",
-                                track_features=track_features
-                            )
-                            save_feedback_data()  # Persist learning
-                            st.session_state.track_feedback[track_feedback_key] = 'disliked'
-                            # No st.rerun() needed - will update on next interaction
+                    feedback = (track_id, track['artist'], primary_mood, track_features, track_feedback_key)
+                    # Callbacks run before the page is redrawn, so the status shows at once
+                    feedback_col1.button("👍", key=f"like_{i}", on_click=record_feedback,
+                                         args=(*feedback, True))
+                    feedback_col2.button("👎", key=f"dislike_{i}", on_click=record_feedback,
+                                         args=(*feedback, False))
 
         # Audio features explanation (moved outside the song loop)
         with st.expander("🎯 Why These Songs?"):
@@ -557,8 +525,10 @@ def demo_analytics():
         st.subheader("🤖 AI Song Comparison Demo")
         st.write("See how ChatGPT analyzes and ranks songs for different moods")
 
-        # Let user select songs to compare
-        available_songs = st.session_state.demo_tracks.sample(6)  # Random sample for demo
+        # Random sample for demo, kept so that the ranked songs are the ones shown
+        if 'comparison_songs' not in st.session_state:
+            st.session_state.comparison_songs = st.session_state.demo_tracks.sample(6)
+        available_songs = st.session_state.comparison_songs
 
         col1, col2 = st.columns(2)
         with col1:
@@ -641,7 +611,7 @@ def main():
         demo_analytics()
     elif current_page == "about":
         st.title("ℹ️ About AI Music Mood Matcher Demo")
-        st.markdown("""
+        st.markdown(f"""
         ## 🎵 What is this Demo?
 
         This is an **interactive demonstration** of an AI Music Mood Matcher system that:
@@ -660,9 +630,9 @@ def main():
         - **Fallback Analysis**: Ensures the demo always works
 
         ### **Music Analysis:**
-        - **18 Curated Demo Tracks** across 5 mood categories (happy, sad, calm, energetic, romantic)
+        - **{len(st.session_state.demo_tracks)} Curated Demo Tracks** across 5 mood categories (happy, sad, calm, energetic, romantic)
         - **Audio Feature Analysis**: Valence, energy, danceability, tempo, acousticness, and more
-        - **Smart Matching Algorithm**: Cosine similarity between mood profiles and song features
+        - **Smart Matching Algorithm**: Scores each song's features against the target ranges for your mood
         - **Interactive Visualizations**: Radar charts, scatter plots, and distribution analysis
 
         ## 🧠 How This Demo Works
@@ -677,9 +647,9 @@ def main():
         ## 🎯 Demo Limitations
 
         **This is a proof-of-concept demo with:**
-        - **Limited Music Library**: Only 18 sample tracks (not connected to Spotify)
+        - **Limited Music Library**: Only {len(st.session_state.demo_tracks)} sample tracks (not connected to Spotify)
         - **Simulated Recommendations**: Uses pre-defined audio features, not real Spotify data
-        - **No User Learning**: Doesn't save preferences between sessions
+        - **Simple User Learning**: Likes and dislikes are saved in one local file, shared by everyone using this copy
         - **No Real Playback**: Visual recommendations only, no actual music streaming
 
         ## 🔬 Try These Demo Features
@@ -703,14 +673,7 @@ def main():
             st.sidebar.markdown(f"**Blacklisted**: {insights['blacklist_count']}")
 
             if st.sidebar.button("🗑️ Clear All Feedback"):
-                st.session_state.recommendation_engine.feedback_data = []
-                st.session_state.recommendation_engine.learned_preferences = {
-                    'artist_preferences': {},
-                    'feature_preferences': {},
-                    'genre_preferences': {},
-                    'track_blacklist': set(),
-                    'track_favorites': set()
-                }
+                st.session_state.recommendation_engine.reset_feedback()
                 if 'track_feedback' in st.session_state:
                     st.session_state.track_feedback = {}
                 save_feedback_data()
@@ -723,7 +686,7 @@ def main():
     # Footer
     st.sidebar.markdown("---")
     st.sidebar.markdown("**🎵 AI Music Mood Matcher Demo**")
-    st.sidebar.markdown("Built by @djleamen using Streamlit, Spotify API, OpenAI, and ML techniques")
+    st.sidebar.markdown("Built by @djleamen using Streamlit, OpenAI, and ML techniques")
 
 
 if __name__ == "__main__":
